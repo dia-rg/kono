@@ -1,0 +1,32 @@
+import os
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+
+class Config:
+    TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
+    TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
+    TWILIO_API_KEY = os.getenv("TWILIO_API_KEY")
+    TWILIO_API_SECRET = os.getenv("TWILIO_API_SECRET")
+    TWILIO_VERIFY_SERVICE_SID = os.getenv("TWILIO_VERIFY_SERVICE_SID")
+
+    DB_SERVER_KONO = os.getenv("DB_SERVER_KONO")
+    DB_DBNAME_KONO = os.getenv("DB_DBNAME_KONO")
+    DB_USER_KONO = os.getenv("DB_USER_KONO")
+    DB_PWD_KONO = os.getenv("DB_PWD_KONO")
+    DB_DRIVER = os.getenv("DB_DRIVER")
+
+    IDSCAN_PROFILE_ID = os.getenv("IDSCAN_PROFILE_ID")
+    IDSCAN_PRIVATE_KEY = os.getenv("IDSCAN_PRIVATE_KEY")
+    IDSCAN_APPLICANTS_URL = os.getenv("IDSCAN_APPLICANTS_URL")
+
+    KONO_PROOFING_URL = os.getenv("KONO_PROOFING_URL")
+    KONO_AUTHENTICATOR_URL = os.getenv("KONO_AUTHENTICATOR_URL")
+
+    TOTP_FINGERPRINT_KEY = os.getenv("TOTP_FINGERPRINT_KEY")
+    TOTP_ENCRYPTION_KEY = os.getenv("TOTP_ENCRYPTION_KEY")
+
+    AUTH0_DOMAIN_KONO = os.getenv("AUTH0_DOMAIN_KONO")
+    AUTH0_AUDIENCE = os.getenv("AUTH0_AUDIENCE")
