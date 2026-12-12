@@ -3,6 +3,6 @@
   "lastName": "{{data.last_name}}",
   "phone": "{{data.phone}}",
   "email": "{{data.email_address}}",
-  "referenceId": "{{data.kono_users_id}}",
+  "referenceId": "{{data.users_id}}",
   "accountProfileId": "{{data.profile_id}}"
 }

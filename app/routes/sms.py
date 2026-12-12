@@ -1,22 +1,20 @@
 from flask import Blueprint, request, current_app
 from ..decorators import response, auth
 from ..errors.exceptions import ApiError
-from ..utils.phone_risk import evaluate_phone_risk
 from ..utils.twilio_client import twilio_client
-from ..utils import user, db
-
+from ..utils import db
 
 sms_bp = Blueprint('sms', __name__, url_prefix="/sms")
 
 
-@sms_bp.route("/send_otp", methods=["GET"])
+@sms_bp.route("/phone/mobile_check", methods=["POST"])
 @auth.require_access_token_m2m
 @response.standardize
-def send_sms_code(users_id):
+def phone_mobile_check(users_id):
     try:
-        session_user = user.get_session_user(users_id)
-
-        phone = session_user["phone"]
+        data = request.json
+        country_code = data["country_code"]
+        phone = data["phone"]
 
         if not phone:
             raise ApiError(
@@ -25,18 +23,51 @@ def send_sms_code(users_id):
                 status_code=400
             )
 
-        # --------------------------------
-        # Phone risk assessment
-        # --------------------------------
+        result = (
+            twilio_client
+            .lookups
+            .v2
+            .phone_numbers(f"+{country_code}{phone}")
+            .fetch(fields="line_type_intelligence")
+        )
 
-        # risk = evaluate_phone_risk(phone_number)
+        line_type_data = result.line_type_intelligence or {}
+        line_type = line_type_data.get("type", "").lower()
 
-        # if not risk["allowed"]:
-        #     raise ApiError(
-        #         code="PHONE_VERIFICATION_BLOCKED",
-        #         message="This phone number cannot be verified at this time.",
-        #         status_code=403
-        #     )
+        is_mobile = line_type == "mobile"
+
+        if not is_mobile:
+            raise ApiError(
+                code="PHONE_MOBILE_CHECK_FAILED",
+                message="Please enter a valid mobile number, VOIP numbers are not allowed.",
+                status_code=401
+            )
+
+        return {
+            "is_mobile": True
+        }
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@sms_bp.route("/send_otp", methods=["POST"])
+@auth.require_access_token_m2m
+@response.standardize
+def send_sms_code(users_id):
+    try:
+        data = request.json
+        country_code = data["country_code"]
+        phone = data["phone"]
+
+        if not phone:
+            raise ApiError(
+                code="PHONE_REQUIRED",
+                message="Phone number is required.",
+                status_code=400
+            )
 
         # --------------------------------
         # Twilio Verify
@@ -53,7 +84,7 @@ def send_sms_code(users_id):
                 )
                 .verifications
                 .create(
-                    to=f"+{phone}",
+                    to=f"+{country_code}{phone}",
                     channel="sms"
                 )
             )
@@ -86,11 +117,9 @@ def send_sms_code(users_id):
 def verify_sms_code(users_id):
     try:
 
-        data = request.get_json(silent=True) or {}
-
-        session_user = user.get_session_user(users_id)
-
-        phone = session_user["phone"]
+        data = request.json
+        country_code = data.get("country_code")
+        phone = data.get("phone")
         otp = data.get("otp")
 
         if not phone:
@@ -125,7 +154,7 @@ def verify_sms_code(users_id):
                 )
                 .verification_checks
                 .create(
-                    to=f"+{phone}",
+                    to=f"+{country_code}{phone}",
                     code=otp
                 )
             )
@@ -152,7 +181,7 @@ def verify_sms_code(users_id):
         # --------------------------------
 
         # Update your database here
-        phone_verified(users_id)
+        update_phone(users_id, country_code, phone)
 
         return {
             "verified": True
@@ -164,10 +193,10 @@ def verify_sms_code(users_id):
         raise Exception(e)
 
 
-def phone_verified(users_id):
+def update_phone(users_id, country_code, phone):
     try:
-        sp = "s_update_phone_verified_datetime"
-        params = [users_id]
+        sp = "s_update_phone"
+        params = [users_id, country_code, phone]
         db.execute_sp(sp, params)
 
     except Exception as e:

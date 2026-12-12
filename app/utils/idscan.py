@@ -5,10 +5,9 @@ from ..utils import db
 from uuid import UUID
 
 
-def create_applicant(user_data, users_id):
+def create_applicant(user_data):
     try:
         user = user_data
-        user["kono_users_id"] = users_id
         user["profile_id"] = current_app.config['IDSCAN_PROFILE_ID']
 
         private_key = current_app.config['IDSCAN_PRIVATE_KEY']
@@ -29,6 +28,7 @@ def create_applicant(user_data, users_id):
         )
 
         applicant_id = UUID(data.get("applicantId"))
+        users_id = user.get("users_id")
 
         sp = "s_assign_idscan_applicant_id_to_user"
         params = [users_id, applicant_id]
