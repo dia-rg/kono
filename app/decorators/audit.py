@@ -1,20 +1,38 @@
+import json
+from functools import wraps
 from ..utils import db
-from flask import json
+
+
+def _to_dict(value):
+    """Convert stored procedure JSON output into a dictionary."""
+    if not value:
+        return {}
+
+    if isinstance(value, dict):
+        return value
+
+    if isinstance(value, str):
+        result = json.loads(value)
+        return result if isinstance(result, dict) else {}
+
+    raise ValueError("Unexpected object returned from database.")
 
 
 def compare_obj(old_obj, new_obj, exclusion_keys=None):
-    if exclusion_keys is None:
-        exclusion_keys = []
+    """Compare two dictionaries and return changed fields."""
+
+    exclusion_keys = set(exclusion_keys or [])
 
     differences = {}
-    all_keys = set(old_obj.keys()).union(set(new_obj.keys()))
+
+    all_keys = set(old_obj.keys()) | set(new_obj.keys())
 
     for key in all_keys:
         if key in exclusion_keys:
             continue
 
-        old_val = old_obj.get(key, None)
-        new_val = new_obj.get(key, None)
+        old_val = old_obj.get(key)
+        new_val = new_obj.get(key)
 
         if old_val != new_val:
             differences[key] = {
@@ -25,51 +43,89 @@ def compare_obj(old_obj, new_obj, exclusion_keys=None):
     return differences
 
 
-def insert_audit_trail(users_id, obj_type_id, obj_ref, diff: dict):
-    try:
-        for d in diff:
-            field_name = d
-            detail = diff[d]
-            params = [users_id, obj_type_id, obj_ref, field_name, json.dumps(detail)]
-            sql = "sp_to_insert_audit_trail"
-            db.execute_sp(sql, params)
+def insert_audit_trail(users_id, obj_type_id, obj_ref, diff):
+    """Insert field-level audit records."""
+
+    if not diff:
         return True
-    except Exception as e:
-        raise Exception(e)
+
+    sql = "s_insert_audit_trail"
+
+    for field_name, detail in diff.items():
+
+        params = [
+            users_id,
+            obj_type_id,
+            str(obj_ref),
+            field_name,
+            json.dumps(detail, default=str)
+        ]
+
+        db.execute_sp(sql, params)
+
+    return True
 
 
 def audit_trail(users_id, object_type_id, ref, skip=False):
+
     def decorator(func):
+
+        @wraps(func)
         def wrapper(*args, **kwargs):
-            try:
-                if not skip:
-                    obj_sql = {
-                        1: (f"sp_to_get_client_obj @key=", ["created_datetime"]),
-                        2: (f"sp_to_get_user_obj @key=", ["created_datetime"])
-                    }
-                    sql, exclusion_keys = obj_sql.get(object_type_id)
-                    params = [ref]
 
-                    old = db.execute_sp(sql, params)
-                    old = json.loads(old) if old else {}
+            if skip:
+                return func(*args, **kwargs)
 
-                    # Execute the wrapped function
-                    result = func(*args, **kwargs)
+            obj_sql = {
+                1: (
+                    "s_get_client_obj",
+                    ["created_datetime"]
+                ),
+                2: (
+                    "s_get_user_obj",
+                    ["created_datetime"]
+                )
+            }
 
-                    # Log the result after executing the function
-                    new = db.execute_sp(sql, params)
-                    new = json.loads(new) if old else {}
+            config = obj_sql.get(object_type_id)
 
-                    diff = compare_obj(old, new, exclusion_keys=exclusion_keys)
-                    insert_audit_trail(users_id, object_type_id, ref, diff)
+            if not config:
+                raise ValueError(
+                    f"Unsupported audit object type: {object_type_id}"
+                )
 
-                    return result
-                else:
-                    # Execute the wrapped function
-                    result = func(*args, **kwargs)
-                    return result
-            except Exception as e:
-                raise Exception(e)
+            sql, exclusion_keys = config
+            params = [ref]
+
+            # Get object before update
+            old = db.execute_sp(sql, params)
+            old = _to_dict(old)
+
+            # Execute business logic
+            result = func(*args, **kwargs)
+
+            # Get object after update
+            new = db.execute_sp(sql, params)
+            new = _to_dict(new)
+
+            # Compare old and new objects
+            diff = compare_obj(
+                old,
+                new,
+                exclusion_keys=exclusion_keys
+            )
+
+            # Insert audit records only when something changed
+            if diff:
+                insert_audit_trail(
+                    users_id,
+                    object_type_id,
+                    ref,
+                    diff
+                )
+
+            return result
+
         return wrapper
 
     return decorator

@@ -3,6 +3,8 @@ from .http_client import external_request
 from ..errors.exceptions import ApiError
 from ..utils import db
 from uuid import UUID
+from ..decorators.audit import audit_trail
+from ..enum.object_type import ObjectType
 
 
 def create_applicant(user_data):
@@ -12,6 +14,8 @@ def create_applicant(user_data):
 
         private_key = current_app.config['IDSCAN_PRIVATE_KEY']
         applicants_url = current_app.config['IDSCAN_APPLICANTS_URL']
+
+        users_id = user_data["users_id"]
 
         payload = json.loads(render_template("idscan/create_applicant.json", data=user))
 
@@ -30,9 +34,17 @@ def create_applicant(user_data):
         applicant_id = UUID(data.get("applicantId"))
         users_id = user.get("users_id")
 
-        sp = "s_assign_idscan_applicant_id_to_user"
-        params = [users_id, applicant_id]
-        db.execute_sp(sp, params)
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.USER.value,
+            ref=users_id
+        )
+        def assign_idscan_applicant_id_to_user():
+            sp = "s_assign_idscan_applicant_id_to_user"
+            params = [users_id, applicant_id]
+            return db.execute_sp(sp, params)
+
+        assign_idscan_applicant_id_to_user()
 
         return applicant_id
 
