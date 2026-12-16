@@ -2,8 +2,10 @@ import pyotp
 
 from flask import Blueprint, request, json
 from ..decorators import response, auth
-from ..utils import db, encryption
+from ..utils import db, encryption, user
 from ..errors.exceptions import ApiError
+from ..decorators.audit import audit_trail
+from ..enum.object_type import ObjectType
 
 
 authenticator_bp = Blueprint('authenticator', __name__, url_prefix="/authenticator")
@@ -155,6 +157,7 @@ def verify_authenticator(users_id):
     data = request.json
 
     code = data.get("code")
+    provisional_only = data.get("provisional", False)
 
     if not code:
         raise ApiError(
@@ -171,7 +174,7 @@ def verify_authenticator(users_id):
             status_code=400
         )
 
-    authenticators = get_authenticator_list(users_id, show_secret=True)
+    authenticators = get_authenticator_list(users_id, show_secret=True, provisional_only=provisional_only)
 
     for authenticator in authenticators:
         secret = encryption.decrypt_secret(authenticator["encrypted_secret"])
@@ -182,6 +185,44 @@ def verify_authenticator(users_id):
             # add to the database last used
             authenticator_id = authenticator["authenticator_id"]
             insert_authenticator_usage(authenticator_id)
+
+            if provisional_only:
+                session_user = user.get_session_user(users_id)
+                proofing_id = session_user.get("proofing_id")
+
+                @audit_trail(
+                    users_id=users_id,
+                    object_type_id=ObjectType.PROOFING.value,
+                    ref=proofing_id
+                )
+                def verification_success_update_proofing():
+                    sp = "s_verification_success_update_proofing"
+                    params = [proofing_id]
+                    return db.execute_sp(sp, params)
+
+                @audit_trail(
+                    users_id=users_id,
+                    object_type_id=ObjectType.USER.value,
+                    ref=users_id
+                )
+                def verification_success_update_user():
+                    sp = "s_verification_success_update_user"
+                    params = [users_id]
+                    return db.execute_sp(sp, params)
+
+                @audit_trail(
+                    users_id=users_id,
+                    object_type_id=ObjectType.AUTHENTICATOR.value,
+                    ref=authenticator_id
+                )
+                def verification_success_update_authenticator():
+                    sp = "s_verification_success_update_authenticator"
+                    params = [authenticator_id]
+                    return db.execute_sp(sp, params)
+
+                verification_success_update_proofing()
+                verification_success_update_user()
+                verification_success_update_authenticator()
 
             return {
                 "verified": True
@@ -207,29 +248,29 @@ def list_authenticator(users_id):
         raise Exception(e)
 
 
-@authenticator_bp.route("/type/list", methods=["GET"])
-@auth.require_access_token_m2m
-@response.standardize
-def list_authenticator_type(users_id):
-    try:
-        sp = "s_get_authenticator_type"
-        params = []
-        results = db.execute_sp(sp, params)
+# @authenticator_bp.route("/type/list", methods=["GET"])
+# @auth.require_access_token_m2m
+# @response.standardize
+# def list_authenticator_type(users_id):
+#     try:
+#         sp = "s_get_authenticator_type"
+#         params = []
+#         results = db.execute_sp(sp, params)
+#
+#         results = json.loads(results) if results else None
+#
+#         return results
+#
+#     except ApiError:
+#         raise
+#     except Exception as e:
+#         raise Exception(e)
 
-        results = json.loads(results) if results else None
 
-        return results
-
-    except ApiError:
-        raise
-    except Exception as e:
-        raise Exception(e)
-
-
-def get_authenticator_list(users_id, show_secret=False):
+def get_authenticator_list(users_id, show_secret=False, provisional_only=False):
     try:
         sp = "s_get_authenticator_list"
-        params = [users_id]
+        params = [users_id, provisional_only]
         results = db.execute_sp(sp, params)
 
         authenticators = json.loads(results) if results else []

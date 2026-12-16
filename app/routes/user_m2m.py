@@ -119,7 +119,7 @@ def create_or_update_user(client_id, client_user_ref):
 # @auth.require_access_token_m2m
 @response.standardize
 # def get_manage_token_url(client_id, client_user_ref):
-def get_manage_token_url(client_user_ref):
+def get_authenticator_url(client_user_ref):
     try:
         # todo: temp remove after testing
         client_id = "502BB6AB-B07A-440F-B1DD-D4A7AB4F3F0D"

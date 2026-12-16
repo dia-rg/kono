@@ -84,6 +84,14 @@ def audit_trail(users_id, object_type_id, ref, skip=False):
                 2: (
                     "s_get_user_obj",
                     ["created_datetime"]
+                ),
+                3: (
+                    "s_get_authenticator_obj",
+                    ["created_datetime"]
+                ),
+                4: (
+                    "s_get_proofing_obj",
+                    ["inserted_datetime"]
                 )
             }
 

@@ -4,6 +4,9 @@ from flask import Blueprint, request, current_app
 from ..decorators import response, auth
 from ..utils import db, user, idscan
 from ..errors.exceptions import ApiError
+from ..decorators.audit import audit_trail
+from ..enum.object_type import ObjectType
+from datetime import timedelta
 
 proofing_bp = Blueprint('proofing', __name__, url_prefix="/proofing")
 
@@ -22,7 +25,7 @@ def get_proofing_url(users_id):
         if not idscan_applicant_id:
             idscan.create_applicant(session_user)
 
-        access_token = create_access_token(users_id)
+        access_token = create_access_token(users_id, expires_delta=timedelta(minutes=15))
 
         redirect_url = current_app.config['KONO_PROOFING_URL'] if not redirect_url else redirect_url
         redirect_url = f"{redirect_url}?token={access_token}"
@@ -53,7 +56,23 @@ def validate_proofing_url(users_id):
 
         results = json.loads(results)
 
-        return results
+        # get recently added proofing_id
+        proofing_id = results.get("proofing_id")
+
+        # add it to the user record
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.USER.value,
+            ref=users_id
+        )
+        def update_user_with_proofing_details():
+            sp_uu = "s_update_user_with_proofing_details"
+            params_uu = [users_id, proofing_id]
+            return db.execute_sp(sp_uu, params_uu)
+
+        update_user_with_proofing_details()
+
+        return True
 
     except ApiError:
         raise
@@ -71,9 +90,17 @@ def update_proofing_consent(users_id):
 
         proofing_consent = data.get("proofing_consent", False)
 
-        sp = "s_update_proofing_consent"
-        params = [users_id, proofing_consent]
-        results = db.execute_sp(sp, params)
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.USER.value,
+            ref=users_id
+        )
+        def _update_proofing_consent():
+            sp = "s_update_proofing_consent"
+            params = [users_id, proofing_consent]
+            return db.execute_sp(sp, params)
+
+        results = _update_proofing_consent()
 
         if not results:
             raise ApiError(
@@ -97,10 +124,17 @@ def update_proofing_consent(users_id):
 @response.standardize
 def credential_term_accepted(users_id):
     try:
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.USER.value,
+            ref=users_id
+        )
+        def update_credential_term_accepted():
+            sp = "s_update_credential_term_accepted"
+            params = [users_id]
+            return db.execute_sp(sp, params)
 
-        sp = "s_update_credential_term_accepted"
-        params = [users_id]
-        results = db.execute_sp(sp, params)
+        results = update_credential_term_accepted()
 
         if not results:
             raise ApiError(
@@ -119,37 +153,17 @@ def credential_term_accepted(users_id):
         raise Exception(e)
 
 
-# def get_idscan_applicant_detail(idscan_applicant_id):
-#     try:
-#         sp = "s_get_idscan_applicant_detail"
-#         params = [idscan_applicant_id]
-#         results = db.execute_sp(sp, params)
-#
-#         if not results:
-#             raise ApiError(
-#                 code="NOT_FOUND",
-#                 message="User not found",
-#                 status_code=404
-#             )
-#
-#         results = json.loads(results)
-#
-#         return results
-#
-#     except Exception as e:
-#         raise Exception(e)
-
-
 @proofing_bp.route("/results", methods=["POST"])
 @auth.require_access_token_m2m
 @response.standardize
 def get_proofing_results(users_id):
     try:
         # get data from request
-        data = request.get_json(silent=True) or {}
+        data = request.json
         dmv_check = False
 
         idscan_applicant = user.get_session_user(users_id)
+        proofing_id = idscan_applicant.get("proofing_id")
 
         applicant_first_name = idscan_applicant["first_name"]
         applicant_last_name = idscan_applicant["last_name"]
@@ -178,27 +192,46 @@ def get_proofing_results(users_id):
                 dmv_check = True if test["status"] == 1 else False
                 break
 
-        # update database
-        sp = "s_insert_proofing_session"
-        params = [users_id,
-                  face_valid,
-                  document_valid,
-                  anti_spoofing_valid,
-                  first_name_valid,
-                  last_name_valid,
-                  dmv_check,
-                  json.dumps(data)]
-        db.execute_sp(sp, params)
+        # update proofing record based on the results
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.PROOFING.value,
+            ref=proofing_id
+        )
+        def update_proofing_record(proofing_status_id):
+            sp = "s_update_unattended_proofing_record"
+            params = [proofing_id,
+                      face_valid,
+                      document_valid,
+                      anti_spoofing_valid,
+                      first_name_valid,
+                      last_name_valid,
+                      dmv_check,
+                      json.dumps(data),
+                      proofing_status_id]
+            return db.execute_sp(sp, params)
 
         if not (face_valid and document_valid and anti_spoofing_valid and first_name_valid and last_name_valid):
-            raise ApiError(
-                code="UNSUCCESSFUL",
-                message="ID Verification Unsuccessful",
-                status_code=406
-            )
+
+            # referred - means referred to a video proofing with agent
+            update_proofing_record(proofing_status_id=3)
+
+            # raise ApiError(
+            #     code="UNSUCCESSFUL",
+            #     message="ID Verification Unsuccessful",
+            #     status_code=406
+            # )
+            return {
+                "verified": False,
+                "next_step": "Schedule Video Call"
+            }
+
+        # pass
+        update_proofing_record(proofing_status_id=1)
 
         return {
-            "verified": True
+            "verified": True,
+            "next_step": "Enter Authenticator Code"
         }
 
     except ApiError:
