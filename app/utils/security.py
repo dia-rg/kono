@@ -20,9 +20,3 @@ def verify_secret(secret: str, hashed_secret: str) -> bool:
         secret.encode("utf-8"),
         hashed_secret.encode("utf-8")
     )
-
-
-def generate_proofing_completion_code():
-    allowed_char = string.ascii_uppercase + string.digits
-
-    return ''.join(secrets.choice(allowed_char) for _ in range(8))
