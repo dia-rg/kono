@@ -80,6 +80,52 @@ def validate_proofing_url(users_id):
         raise Exception(e)
 
 
+@proofing_bp.route("/schedule/meeting", methods=["POST"])
+@auth.require_access_token_m2m
+@response.standardize
+def schedule_meeting(users_id):
+    try:
+        data = request.json
+        calendly_event_uuid = data.get("calendly_event_uuid")
+        scheduled_datetime = data.get("scheduled_datetime")
+
+        sp = "s_insert_video_proofing_record"
+        params = [users_id, calendly_event_uuid, scheduled_datetime]
+        results = db.execute_sp(sp, params)
+
+        if not results:
+            raise ApiError(
+                code="ERROR_CREATING_PROOFING_RECORD",
+                message="Error creating proofing record.",
+                status_code=500
+            )
+
+        results = json.loads(results)
+
+        # get recently added proofing_id
+        proofing_id = results.get("proofing_id")
+
+        # add it to the user record
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.USER.value,
+            ref=users_id
+        )
+        def update_user_with_proofing_details():
+            sp_uu = "s_update_user_with_proofing_details"
+            params_uu = [users_id, proofing_id]
+            return db.execute_sp(sp_uu, params_uu)
+
+        update_user_with_proofing_details()
+
+        return True
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
 @proofing_bp.route("/consent", methods=["POST"])
 @auth.require_access_token_m2m
 @response.standardize
@@ -223,7 +269,7 @@ def get_proofing_results(users_id):
             # )
             return {
                 "verified": False,
-                "next_step": "Schedule Video Call"
+                "next_step": "schedule_video_call"
             }
 
         # pass
@@ -231,8 +277,59 @@ def get_proofing_results(users_id):
 
         return {
             "verified": True,
-            "next_step": "Enter Authenticator Code"
+            "next_step": "enter_authenticator_code"
         }
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@proofing_bp.route("/get_document_type", methods=["GET"])
+@auth.require_access_token
+@response.standardize
+def get_document_type(session_user):
+    try:
+        sp = "get_document_type"
+        params = []
+        results = db.execute_sp(sp, params)
+
+        return json.loads(results)
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@proofing_bp.route("/get_document_state", methods=["GET"])
+@auth.require_access_token
+@response.standardize
+def get_document_state(session_user):
+    try:
+        sp = "get_document_state"
+        params = []
+        results = db.execute_sp(sp, params)
+
+        return json.loads(results)
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@proofing_bp.route("/get_supporting_document", methods=["GET"])
+@auth.require_access_token
+@response.standardize
+def get_supporting_document(session_user):
+    try:
+        sp = "get_supporting_document"
+        params = []
+        results = db.execute_sp(sp, params)
+
+        return json.loads(results)
 
     except ApiError:
         raise

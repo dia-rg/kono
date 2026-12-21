@@ -2,7 +2,7 @@ import pyotp
 
 from flask import Blueprint, request, json
 from ..decorators import response, auth
-from ..utils import db, encryption, user
+from ..utils import db, encryption, user, authenticator_util
 from ..errors.exceptions import ApiError
 from ..decorators.audit import audit_trail
 from ..enum.object_type import ObjectType
@@ -133,7 +133,7 @@ def enroll_authenticator(users_id):
             params = [users_id, json.dumps(payload)]
             db.execute_sp(sp, params)
 
-            authenticators = get_authenticator_list(users_id)
+            authenticators = authenticator_util.get_authenticator_list(users_id)
 
         return authenticators
 
@@ -174,7 +174,10 @@ def verify_authenticator(users_id):
             status_code=400
         )
 
-    authenticators = get_authenticator_list(users_id, show_secret=True, provisional_only=provisional_only)
+    authenticators = authenticator_util.get_authenticator_list(
+        users_id,
+        show_secret=True,
+        provisional_only=provisional_only)
 
     for authenticator in authenticators:
         secret = encryption.decrypt_secret(authenticator["encrypted_secret"])
@@ -240,47 +243,10 @@ def verify_authenticator(users_id):
 @response.standardize
 def list_authenticator(users_id):
     try:
-        return get_authenticator_list(users_id)
+        return authenticator_util.get_authenticator_list(users_id)
 
     except ApiError:
         raise
-    except Exception as e:
-        raise Exception(e)
-
-
-# @authenticator_bp.route("/type/list", methods=["GET"])
-# @auth.require_access_token_m2m
-# @response.standardize
-# def list_authenticator_type(users_id):
-#     try:
-#         sp = "s_get_authenticator_type"
-#         params = []
-#         results = db.execute_sp(sp, params)
-#
-#         results = json.loads(results) if results else None
-#
-#         return results
-#
-#     except ApiError:
-#         raise
-#     except Exception as e:
-#         raise Exception(e)
-
-
-def get_authenticator_list(users_id, show_secret=False, provisional_only=False):
-    try:
-        sp = "s_get_authenticator_list"
-        params = [users_id, provisional_only]
-        results = db.execute_sp(sp, params)
-
-        authenticators = json.loads(results) if results else []
-
-        if not show_secret:
-            for authenticator in authenticators:
-                authenticator.pop("encrypted_secret")
-
-        return authenticators
-
     except Exception as e:
         raise Exception(e)
 

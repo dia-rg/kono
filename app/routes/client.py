@@ -3,6 +3,8 @@ from ..decorators import response, auth
 from ..utils import db
 from ..utils.security import generate_client_secret, hash_secret
 from ..errors.exceptions import ApiError
+from ..decorators.audit import audit_trail
+from ..enum.object_type import ObjectType
 
 client_bp = Blueprint('client', __name__, url_prefix="/client")
 
@@ -72,3 +74,99 @@ def get_user_list(session_user, client_id):
     except Exception as e:
         raise Exception(e)
 
+
+@client_bp.route("/<client_id>/return_url/update", methods=["POST"])
+@auth.require_access_token
+@response.standardize
+def update_return_url(session_user, client_id):
+    try:
+        users_id = session_user.get("users_id")
+
+        is_self = session_user.get("client_id") == client_id
+        kono_admin = True if session_user.get("role_id") in [1, 2] else False
+
+        if not (is_self and kono_admin):
+            raise ApiError(
+                code="ACCESS_DENIED",
+                message="User does not have access",
+                status_code=401
+            )
+
+        data = request.json()
+        return_url = data.get("return_url")
+        return_url_change_reason = data.get("return_url_change_reason")
+
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.CLIENT.value,
+            ref=client_id
+        )
+        def update_client_return_url():
+            sp = "s_update_client_return_url"
+            params = [client_id, return_url, return_url_change_reason]
+            return db.execute_sp(sp, params)
+
+        results = update_client_return_url()
+
+        if not results:
+            raise ApiError(
+                code="NOT_FOUND",
+                message="Results not found.",
+                status_code=404
+            )
+
+        return json.loads(results)
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@client_bp.route("/<client_id>/authorized_rep/update", methods=["POST"])
+@auth.require_access_token
+@response.standardize
+def update_authorized_rep(session_user, client_id):
+    try:
+        users_id = session_user.get("users_id")
+
+        # only KONO admins can update this field
+        kono_admin = True if session_user.get("role_id") in [1, 2] else False
+
+        if not kono_admin:
+            raise ApiError(
+                code="ACCESS_DENIED",
+                message="User does not have access",
+                status_code=401
+            )
+
+        data = request.json()
+        authorized_rep_name = data.get("authorized_rep_name")
+        authorized_rep_email_address = data.get("authorized_rep_email_address")
+        authorized_rep_change_reason = data.get("authorized_rep_change_reason")
+
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.CLIENT.value,
+            ref=client_id
+        )
+        def update_client_authorized_rep():
+            sp = "s_update_client_authorized_rep"
+            params = [client_id, authorized_rep_name, authorized_rep_email_address, authorized_rep_change_reason]
+            return db.execute_sp(sp, params)
+
+        results = update_client_authorized_rep()
+
+        if not results:
+            raise ApiError(
+                code="NOT_FOUND",
+                message="Results not found.",
+                status_code=404
+            )
+
+        return json.loads(results)
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
