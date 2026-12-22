@@ -41,10 +41,7 @@ def validate_authenticator_url(users_id):
 @response.standardize
 def setup_authenticator(users_id):
     try:
-        # get user details
-        sp = "s_get_user_detail"
-        params = [users_id]
-        results = db.execute_sp(sp, params)
+        session_user = user.get_session_user(users_id)
 
         # Generate a new random TOTP secret
         secret = pyotp.random_base32()
@@ -52,17 +49,8 @@ def setup_authenticator(users_id):
         # Create TOTP object
         totp = pyotp.TOTP(secret)
 
-        if not results:
-            raise ApiError(
-                code="NOT_FOUND",
-                message="User not found",
-                status_code=404
-            )
-
-        results = json.loads(results)
-
-        email_address = results["email_address"]
-        client_name = results["client_name"]
+        email_address = session_user["email_address"]
+        client_name = session_user["client_name"]
 
         # Generate otpauth URL
         otp_url = totp.provisioning_uri(

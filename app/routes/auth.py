@@ -47,11 +47,10 @@ def get_token():
 
         results = json.loads(results)
 
-        secrets = results.get("client_secret_hash")
-
-        for secret in secrets:
+        for secret in results:
+            secret_hash = secret.get("client_secret_hash")
             # Verify secret against stored hash
-            if verify_secret(client_secret, secret):
+            if verify_secret(client_secret, secret_hash):
                 return {"access_token": create_access_token(identity=client_id)}
 
         raise ApiError(
