@@ -44,20 +44,21 @@ def get_token():
         sp = "s_get_client_secret_hash"
         params = [client_id]
         results = db.execute_sp(sp, params)
+
         results = json.loads(results)
-        client_secret_hash = results.get("client_secret_hash")
 
-        # Verify secret against stored hash
-        if not verify_secret(
-                client_secret,
-                client_secret_hash):
-            raise ApiError(
-                code="INVALID_CLIENT",
-                message="Invalid client credentials",
-                status_code=401
-            )
+        secrets = results.get("client_secret_hash")
 
-        return {"access_token": create_access_token(identity=client_id)}
+        for secret in secrets:
+            # Verify secret against stored hash
+            if verify_secret(client_secret, secret):
+                return {"access_token": create_access_token(identity=client_id)}
+
+        raise ApiError(
+            code="INVALID_CLIENT",
+            message="Invalid client credentials",
+            status_code=401
+        )
 
     except ApiError:
         raise

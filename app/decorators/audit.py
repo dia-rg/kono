@@ -92,6 +92,10 @@ def audit_trail(users_id, object_type_id, ref, skip=False):
                 4: (
                     "s_get_proofing_obj",
                     ["inserted_datetime"]
+                ),
+                5: (
+                    "s_get_client_secret_obj",
+                    ["created_datetime"]
                 )
             }
 

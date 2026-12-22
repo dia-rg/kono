@@ -9,19 +9,50 @@ from ..enum.object_type import ObjectType
 client_bp = Blueprint('client', __name__, url_prefix="/client")
 
 
-@client_bp.route("/generate_secret", methods=["GET"])
-@auth.require_access_token_m2m
+@client_bp.route("/create/secret", methods=["GET"])
+@auth.require_access_token
 @response.standardize
-def save_client_secret(client_id):
+def insert_client_secret(session_user):
     try:
+        users_id = session_user.get("users_id")
+        client_id = session_user.get("client_id")
+
         client_secret = generate_client_secret()
         client_secret_hash = hash_secret(client_secret)
 
-        sp = "s_save_client_secret_hash"
-        params = [client_id, client_secret_hash]
+        sp = "s_insert_client_secret"
+        params = [client_id, users_id, client_secret_hash]
         db.execute_sp(sp, params)
 
         return client_secret
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@client_bp.route("/delete/secret/<client_secret_id>", methods=["GET"])
+@auth.require_access_token
+@response.standardize
+def delete_client_secret(session_user, client_secret_id):
+    try:
+        users_id = session_user.get("users_id")
+        client_id = session_user.get("client_id")
+
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.CLIENT_SECRET.value,
+            ref=client_secret_id
+        )
+        def delete_secret():
+            sp = "s_delete_client_secret"
+            params = [client_id, client_secret_id]
+            return db.execute_sp(sp, params)
+
+        results = delete_secret()
+
+        return json.loads(results)
 
     except ApiError:
         raise
@@ -60,8 +91,46 @@ def get_client_list(session_user):
 @response.standardize
 def get_user_list(session_user, client_id):
     try:
+        is_self = session_user.get("client_id") == client_id
+        kono_admin = True if session_user.get("role_id") in [1, 2] else False
+
+        if not (is_self and kono_admin):
+            raise ApiError(
+                code="ACCESS_DENIED",
+                message="User does not have access",
+                status_code=401
+            )
 
         sp = "s_get_user_list"
+        params = [client_id]
+        results = db.execute_sp(sp, params)
+
+        results = json.loads(results) if results else None
+
+        return results
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@client_bp.route("/<client_id>", methods=["GET"])
+@auth.require_access_token
+@response.standardize
+def get_client_detail(session_user, client_id):
+    try:
+        is_self = session_user.get("client_id") == client_id
+        kono_admin = True if session_user.get("role_id") in [1, 2] else False
+
+        if not (is_self and kono_admin):
+            raise ApiError(
+                code="ACCESS_DENIED",
+                message="User does not have access",
+                status_code=401
+            )
+
+        sp = "s_get_client_detail"
         params = [client_id]
         results = db.execute_sp(sp, params)
 

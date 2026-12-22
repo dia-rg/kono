@@ -6,4 +6,5 @@ class ObjectType(Enum):
     USER = 2
     AUTHENTICATOR = 3
     PROOFING = 4
+    CLIENT_SECRET = 5
 
