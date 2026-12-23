@@ -1,12 +1,25 @@
 from flask import Blueprint, json, request
 from ..decorators import response, auth
-from ..utils import db, authenticator_util
+from ..utils import db, authenticator_util, user
 from ..errors.exceptions import ApiError
 from ..decorators.audit import audit_trail
 from ..enum.object_type import ObjectType
 
 
 user_bp = Blueprint('user', __name__, url_prefix="/user")
+
+
+@user_bp.route("/session_user", methods=["GET"])
+@auth.require_access_token_m2m
+@response.standardize
+def session_user(users_id):
+    try:
+        return user.get_session_user(users_id)
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
 
 
 @user_bp.route("/credential", methods=["GET"])
@@ -56,7 +69,7 @@ def reset_account(session_user, users_id):
         is_self = session_user.get("users_id") == users_id
         kono_admin = True if session_user.get("role_id") in [1, 2] else False
 
-        if not (is_self and kono_admin):
+        if not (is_self or kono_admin):
             raise ApiError(
                 code="ACCESS_DENIED",
                 message="User does not have access",
@@ -113,7 +126,7 @@ def suspend_user(session_user, users_id):
                 status_code=401
             )
 
-        data = request.json()
+        data = request.json
         is_suspended = data.get("is_suspended")
         suspended_text = "suspended" if is_suspended else "un-suspended"
 
@@ -152,7 +165,7 @@ def unlock_user(session_user, users_id):
                 status_code=401
             )
 
-        data = request.json()
+        data = request.json
         unlock_note = data.get("unlock_note", None)
 
         @audit_trail(
@@ -182,7 +195,7 @@ def update_email_address(session_user):
     try:
         users_id = session_user.get("users_id")
 
-        data = request.json()
+        data = request.json
         email_address = data.get("email_address", None)
 
         @audit_trail(
@@ -212,7 +225,7 @@ def update_phone_number(session_user):
     try:
         users_id = session_user.get("users_id")
 
-        data = request.json()
+        data = request.json
         phone = data.get("phone", None)
 
         @audit_trail(

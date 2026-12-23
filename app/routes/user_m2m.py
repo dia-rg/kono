@@ -68,16 +68,3 @@ def get_authenticator_url(client_user_ref):
         raise
     except Exception as e:
         raise Exception(e)
-
-
-@user_m2m_bp.route("/session_user", methods=["GET"])
-@auth.require_access_token_m2m
-@response.standardize
-def session_user(users_id):
-    try:
-        return user.get_session_user(users_id)
-
-    except ApiError:
-        raise
-    except Exception as e:
-        raise Exception(e)

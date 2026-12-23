@@ -94,7 +94,7 @@ def get_user_list(session_user, client_id):
         is_self = session_user.get("client_id") == client_id
         kono_admin = True if session_user.get("role_id") in [1, 2] else False
 
-        if not (is_self and kono_admin):
+        if not (is_self or kono_admin):
             raise ApiError(
                 code="ACCESS_DENIED",
                 message="User does not have access",
@@ -123,7 +123,7 @@ def get_client_detail(session_user, client_id):
         is_self = session_user.get("client_id") == client_id
         kono_admin = True if session_user.get("role_id") in [1, 2] else False
 
-        if not (is_self and kono_admin):
+        if not (is_self or kono_admin):
             raise ApiError(
                 code="ACCESS_DENIED",
                 message="User does not have access",
@@ -154,14 +154,14 @@ def update_return_url(session_user, client_id):
         is_self = session_user.get("client_id") == client_id
         kono_admin = True if session_user.get("role_id") in [1, 2] else False
 
-        if not (is_self and kono_admin):
+        if not (is_self or kono_admin):
             raise ApiError(
                 code="ACCESS_DENIED",
                 message="User does not have access",
                 status_code=401
             )
 
-        data = request.json()
+        data = request.json
         return_url = data.get("return_url")
         return_url_change_reason = data.get("return_url_change_reason")
 
@@ -209,7 +209,7 @@ def update_authorized_rep(session_user, client_id):
                 status_code=401
             )
 
-        data = request.json()
+        data = request.json
         authorized_rep_name = data.get("authorized_rep_name")
         authorized_rep_email_address = data.get("authorized_rep_email_address")
         authorized_rep_change_reason = data.get("authorized_rep_change_reason")
@@ -234,6 +234,41 @@ def update_authorized_rep(session_user, client_id):
             )
 
         return json.loads(results)
+
+    except ApiError:
+        raise
+    except Exception as e:
+        raise Exception(e)
+
+
+@client_bp.route("/<client_id>/deactivate", methods=["POST"])
+@auth.require_access_token
+@response.standardize
+def deactivate_client(session_user, client_id):
+    try:
+        users_id = session_user.get("users_id")
+        kono_admin = True if session_user.get("role_id") in [1, 2] else False
+
+        if not kono_admin:
+            raise ApiError(
+                code="ACCESS_DENIED",
+                message="User does not have access",
+                status_code=401
+            )
+
+        @audit_trail(
+            users_id=users_id,
+            object_type_id=ObjectType.CLIENT.value,
+            ref=client_id
+        )
+        def deactivate():
+            sp = "s_deactivate_client"
+            params = [client_id]
+            return db.execute_sp(sp, params)
+
+        deactivate()
+
+        return "Client deactivated."
 
     except ApiError:
         raise
